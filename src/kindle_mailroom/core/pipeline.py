@@ -35,6 +35,7 @@ def send_labelled(
     limit: int | None = None,
     unread_only: bool | None = None,
     message_ids: set[str] | None = None,
+    skip_ids: set[str] | None = None,
     batch_id: str | None = None,
     progress: ProgressFn = print,
 ) -> SendReport:
@@ -45,6 +46,20 @@ def send_labelled(
     to that subset of what's fetched - the dashboard's review screen sends
     the messages the user actually left checked, rather than everything
     fetch_labelled_messages found."""
+    # Emails the user unchecked on the review screen leave the queue for
+    # good. Done before sending so a failed send still honours the choice;
+    # a dry run changes nothing in Gmail.
+    if skip_ids:
+        if dry_run:
+            progress(f"[dry-run] would skip {len(skip_ids)} unchecked email(s)")
+        else:
+            moved = gc.skip_messages(service, sorted(skip_ids),
+                                     config.source_label, config.skipped_label)
+            progress(f"Skipped {moved} unchecked email(s) -> \"{config.skipped_label}\"")
+    if message_ids is not None and not message_ids:
+        report = SendReport(dry_run=dry_run)
+        progress(f"done: {report.summary()}")
+        return report
     use_digest = config.digest if digest is None else digest
     effective_limit = config.send_limit if limit is None else limit
     effective_unread = config.unread_only if unread_only is None else unread_only

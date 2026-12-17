@@ -228,6 +228,22 @@ def move_to_sent_label(
     ))
 
 
+def skip_messages(service, message_ids, source_label: str, skipped_label: str) -> int:
+    """Take messages out of the send queue: drop the source label and file
+    them under skipped_label. Returns how many were moved."""
+    if not message_ids:
+        return 0
+    source_label_id = get_label_id(service, source_label)
+    skipped_label_id = ensure_label(service, skipped_label)
+    for message_id in message_ids:
+        _execute(service.users().messages().modify(
+            userId="me",
+            id=message_id,
+            body={"addLabelIds": [skipped_label_id], "removeLabelIds": [source_label_id]},
+        ))
+    return len(message_ids)
+
+
 def restore_message(service, message_id: str, source_label_id: str, sent_label_id: str) -> None:
     _execute(service.users().messages().modify(
         userId="me",

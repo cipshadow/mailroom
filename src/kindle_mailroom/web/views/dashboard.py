@@ -107,7 +107,8 @@ def index():
     )
 
 
-def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str] | None = None):
+def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str] | None = None,
+               skip_ids: set[str] | None = None):
     def work(job):
         config = Config.load()
         service = build_service(auth.load_credentials())
@@ -116,7 +117,7 @@ def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str
             report = pipeline.send_labelled(
                 service, store, config,
                 digest=digest_override, dry_run=dry_run, message_ids=message_ids,
-                progress=job.log_line,
+                skip_ids=skip_ids, progress=job.log_line,
             )
         finally:
             store.close()
@@ -160,15 +161,18 @@ def send_now():
     dry_run = bool(request.form.get("dry_run"))
 
     message_ids = None
+    skip_ids = None
     if request.form.get("reviewed"):
-        selected = request.form.getlist("message_id")
-        if not selected:
+        message_ids = set(request.form.getlist("message_id"))
+        # Only ids the review page showed can be skipped; anything else in
+        # the form is ignored.
+        skip_ids = set(request.form.getlist("shown_id")) - message_ids
+        if not message_ids and not skip_ids:
             flash("Nothing selected — nothing was sent.", "error")
             return redirect(url_for("dashboard.send_review"))
-        message_ids = set(selected)
 
     try:
-        _runner().submit("send", _send_work(digest_override, dry_run, message_ids))
+        _runner().submit("send", _send_work(digest_override, dry_run, message_ids, skip_ids))
         _clear_review_cache()  # the label is about to change
     except JobBusyError:
         flash("A job is already running — wait for it to finish.", "error")

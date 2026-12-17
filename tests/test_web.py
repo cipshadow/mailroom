@@ -444,7 +444,8 @@ def test_send_work_passes_dry_run_through_to_pipeline(monkeypatch):
 
     captured = {}
 
-    def fake_send_labelled(service, store, config, *, digest, dry_run, message_ids, progress):
+    def fake_send_labelled(service, store, config, *, digest, dry_run, message_ids,
+                           skip_ids=None, progress):
         captured["dry_run"] = dry_run
         captured["digest"] = digest
         captured["message_ids"] = message_ids
@@ -511,8 +512,10 @@ def test_send_now_only_sends_the_checked_subset(client, monkeypatch):
 
     captured = {}
 
-    def fake_send_labelled(service, store, config, *, digest, dry_run, message_ids, progress):
+    def fake_send_labelled(service, store, config, *, digest, dry_run, message_ids,
+                           skip_ids=None, progress):
         captured["message_ids"] = message_ids
+        captured["skip_ids"] = skip_ids
         return SendReport()
 
     monkeypatch.setattr(dashboard.pipeline, "send_labelled", fake_send_labelled)
@@ -536,6 +539,56 @@ def test_send_now_only_sends_the_checked_subset(client, monkeypatch):
     )
     assert resp.status_code == 200
     assert captured["message_ids"] == {"m1", "m3"}
+
+
+def _sync_send(monkeypatch, captured):
+    from kindle_mailroom.core.models import SendReport
+    from kindle_mailroom.web.jobs import Job, JobRunner
+    from kindle_mailroom.web.views import dashboard
+
+    def fake_send_labelled(service, store, config, **kw):
+        captured.update(kw)
+        return SendReport()
+
+    def sync_submit(self, kind, work):
+        job = Job(kind=kind)
+        job.result = work(job) or "done"
+        job.state = "done"
+        self.current = job
+        return job
+
+    monkeypatch.setattr(dashboard.pipeline, "send_labelled", fake_send_labelled)
+    monkeypatch.setattr(dashboard.auth, "load_credentials", lambda: object())
+    monkeypatch.setattr(dashboard, "build_service", lambda creds: object())
+    monkeypatch.setattr(JobRunner, "submit", sync_submit)
+
+
+def test_send_now_skips_the_unchecked_ones(client, monkeypatch):
+    complete_setup()
+    captured = {}
+    _sync_send(monkeypatch, captured)
+    resp = client.post(
+        "/send", data={"csrf_token": _csrf(client), "reviewed": "1",
+                       "shown_id": ["m1", "m2", "m3"], "message_id": ["m1", "m3"]},
+        base_url="http://localhost:8377", follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert captured["message_ids"] == {"m1", "m3"}
+    assert captured["skip_ids"] == {"m2"}
+
+
+def test_send_now_with_everything_unchecked_skips_all(client, monkeypatch):
+    complete_setup()
+    captured = {}
+    _sync_send(monkeypatch, captured)
+    resp = client.post(
+        "/send", data={"csrf_token": _csrf(client), "reviewed": "1",
+                       "shown_id": ["m1", "m2"]},
+        base_url="http://localhost:8377", follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert captured["message_ids"] == set()
+    assert captured["skip_ids"] == {"m1", "m2"}
 
 
 def test_send_now_with_nothing_checked_sends_nothing(client, monkeypatch):
