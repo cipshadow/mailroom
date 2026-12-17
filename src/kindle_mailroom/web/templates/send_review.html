@@ -12,8 +12,8 @@
     <p class="muted">
       {{ messages|length }} email(s) labeled “{{ config.source_label }}”
       {% if config.unread_only %}(unread only) {% endif %}are ready to send.
-      Everything's checked by default — uncheck anything you don't want sent
-      this time.
+      Everything's checked by default. Anything you uncheck is moved to
+      “{{ config.skipped_label }}” and won't come back next time.
     </p>
     <p>
       <button type="button" class="link-button" onclick="setAll(true)">Select all</button>
@@ -24,7 +24,7 @@
       <tr><th></th><th>Subject</th><th>From</th><th>Received</th></tr>
       {% for m in messages %}
       <tr>
-        <td><input type="checkbox" name="message_id" value="{{ m.message_id }}" checked></td>
+        <td><input type="hidden" name="shown_id" value="{{ m.message_id }}"><input type="checkbox" name="message_id" value="{{ m.message_id }}" checked></td>
         <td class="subject" title="{{ m.subject }}">{{ m.subject }}</td>
         <td class="subject muted" title="{{ m.sender }}">{{ m.sender }}</td>
         <td class="muted">{{ (m.date or '')[:10] }}</td>

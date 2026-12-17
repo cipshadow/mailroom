@@ -63,7 +63,7 @@ def test_send_labelled_follows_config_for_limit_and_unread(monkeypatch):
     # the web UI and scheduler call send_labelled without either argument.
     seen = {}
 
-    def fake_fetch(service, label, limit, unread_only):
+    def fake_fetch(service, label, limit, unread_only, **kw):
         seen["limit"], seen["unread_only"] = limit, unread_only
         return []
 
@@ -188,3 +188,47 @@ def test_digest_mode_groups_by_sender_not_domain(monkeypatch, tmp_path):
         "Lenny's Newsletter - 06 Jul Digest",
         "Platformer - 06 Jul Digest",
     ]
+
+
+def test_skip_ids_move_to_skipped_label_and_are_not_sent(monkeypatch):
+    messages = [_digest_message("Sender A <a@example.com>", "Post A", "m1")]
+    monkeypatch.setattr(pipeline.gc, "fetch_labelled_messages", lambda *a, **kw: messages)
+    monkeypatch.setattr(pipeline.gc, "move_to_sent_label", lambda *a, **kw: None)
+    monkeypatch.setattr(pipeline.gc, "send_epub_to_kindle", lambda *a, **kw: "id")
+    skipped = []
+    monkeypatch.setattr(pipeline.gc, "skip_messages",
+                        lambda service, ids, src, dst: skipped.append((list(ids), src, dst)) or len(ids))
+
+    config = Config()
+    store = Store(db_path())
+    try:
+        report = pipeline.send_labelled(None, store, config, message_ids={"m1"},
+                                        skip_ids={"m2", "m3"}, progress=lambda _: None)
+    finally:
+        store.close()
+    assert report.sent == 1
+    assert skipped == [(["m2", "m3"], config.source_label, "Mailroom/Skipped")]
+
+
+def test_skip_only_run_sends_nothing(monkeypatch):
+    fetched = []
+    monkeypatch.setattr(pipeline.gc, "fetch_labelled_messages",
+                        lambda *a, **kw: fetched.append(1) or [])
+    skipped = []
+    monkeypatch.setattr(pipeline.gc, "skip_messages",
+                        lambda service, ids, src, dst: skipped.extend(ids) or len(ids))
+    report = pipeline.send_labelled(None, None, Config(), message_ids=set(),
+                                    skip_ids={"m1"}, progress=lambda _: None)
+    assert skipped == ["m1"]
+    assert report.sent == 0
+
+
+def test_dry_run_does_not_skip(monkeypatch):
+    monkeypatch.setattr(pipeline.gc, "fetch_labelled_messages", lambda *a, **kw: [])
+
+    def boom(*a, **kw):
+        raise AssertionError("dry run must not touch Gmail labels")
+
+    monkeypatch.setattr(pipeline.gc, "skip_messages", boom)
+    pipeline.send_labelled(None, None, Config(), dry_run=True, message_ids=set(),
+                           skip_ids={"m1"}, progress=lambda _: None)

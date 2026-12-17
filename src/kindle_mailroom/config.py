@@ -81,6 +81,7 @@ def write_private(path: Path, text: str) -> None:
 # emoji are safe.
 DEFAULT_SOURCE_LABEL = "Mailroom/Send next 📤"
 DEFAULT_SENT_LABEL = "Mailroom/Sent ✅"
+DEFAULT_SKIPPED_LABEL = "Mailroom/Skipped"
 
 # Amazon issues both plain and Wi-Fi-only delivery addresses.
 KINDLE_ADDRESS_DOMAINS = ("@kindle.com", "@free.kindle.com")
@@ -96,6 +97,8 @@ class Config:
     kindle_email: str = ""
     source_label: str = DEFAULT_SOURCE_LABEL
     sent_label: str = DEFAULT_SENT_LABEL
+    # Where emails unchecked on the review screen go, so they leave the queue.
+    skipped_label: str = DEFAULT_SKIPPED_LABEL
     digest: bool = False
     send_limit: int = 0  # 0 = no limit: send everything labelled
     unread_only: bool = False  # opt-in: skip labelled emails already read

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 
 from ...config import Config, db_path, epub_dir
@@ -13,6 +16,34 @@ from ..jobs import JobBusyError, JobRunner
 from ..scheduler import is_due
 
 bp = Blueprint("dashboard", __name__)
+
+# Review fetches are serialized and briefly cached: a slow first load used to
+# invite repeat clicks, and each one re-walked the whole label in parallel,
+# which is how the Gmail per-minute quota got blown.
+REVIEW_CACHE_SECONDS = 60
+_review_lock = threading.Lock()
+_review_cache: dict = {"key": None, "at": 0.0, "messages": None}
+
+
+def _fetch_for_review(config: Config):
+    key = (config.source_label, config.send_limit, config.unread_only)
+    with _review_lock:
+        cached = _review_cache
+        if (cached["key"] == key and cached["messages"] is not None
+                and time.monotonic() - cached["at"] < REVIEW_CACHE_SECONDS):
+            return list(cached["messages"])
+        service = build_service(auth.load_credentials())
+        messages = fetch_labelled_messages(
+            service, config.source_label, config.send_limit, config.unread_only,
+            metadata_only=True,
+        )
+        _review_cache.update(key=key, at=time.monotonic(), messages=list(messages))
+        return messages
+
+
+def _clear_review_cache() -> None:
+    with _review_lock:
+        _review_cache.update(key=None, at=0.0, messages=None)
 
 
 def _runner() -> JobRunner:
@@ -76,7 +107,8 @@ def index():
     )
 
 
-def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str] | None = None):
+def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str] | None = None,
+               skip_ids: set[str] | None = None):
     def work(job):
         config = Config.load()
         service = build_service(auth.load_credentials())
@@ -85,7 +117,7 @@ def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str
             report = pipeline.send_labelled(
                 service, store, config,
                 digest=digest_override, dry_run=dry_run, message_ids=message_ids,
-                progress=job.log_line,
+                skip_ids=skip_ids, progress=job.log_line,
             )
         finally:
             store.close()
@@ -101,10 +133,7 @@ def send_review():
     behaves exactly like the old immediate-send button."""
     config = Config.load()
     try:
-        service = build_service(auth.load_credentials())
-        messages = fetch_labelled_messages(
-            service, config.source_label, config.send_limit, config.unread_only
-        )
+        messages = _fetch_for_review(config)
     except auth.NotAuthenticatedError:
         flash("Connect your Google account first.", "error")
         return redirect(url_for("dashboard.index"))
@@ -132,15 +161,19 @@ def send_now():
     dry_run = bool(request.form.get("dry_run"))
 
     message_ids = None
+    skip_ids = None
     if request.form.get("reviewed"):
-        selected = request.form.getlist("message_id")
-        if not selected:
+        message_ids = set(request.form.getlist("message_id"))
+        # Only ids the review page showed can be skipped; anything else in
+        # the form is ignored.
+        skip_ids = set(request.form.getlist("shown_id")) - message_ids
+        if not message_ids and not skip_ids:
             flash("Nothing selected — nothing was sent.", "error")
             return redirect(url_for("dashboard.send_review"))
-        message_ids = set(selected)
 
     try:
-        _runner().submit("send", _send_work(digest_override, dry_run, message_ids))
+        _runner().submit("send", _send_work(digest_override, dry_run, message_ids, skip_ids))
+        _clear_review_cache()  # the label is about to change
     except JobBusyError:
         flash("A job is already running — wait for it to finish.", "error")
     return redirect(url_for("dashboard.index"))
