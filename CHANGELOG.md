@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-17
+
+Security release. **v1.0.1 is superseded; please upgrade.** The v1.0.1 desktop
+builds bundle oauthlib 4.0.0 and soupsieve 2.9.1, which have the advisories
+listed below.
+
 ### Security
 - Updated bundled dependencies: oauthlib 4.0.0 → 4.0.1 (rejects a device-code
   token request that does not present a real device code, CVE-2026-49272) and
