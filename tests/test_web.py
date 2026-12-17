@@ -706,3 +706,31 @@ def test_shutdown_force_quits_even_when_job_running(client, app, monkeypatch):
                        base_url="http://localhost:8377")
     assert resp.status_code == 200
     assert exited == [0]
+
+
+def test_send_review_fetches_metadata_once_and_caches(client, monkeypatch):
+    """Repeat clicks on Review & send reuse the first fetch instead of
+    re-walking the label (which is what blew the Gmail per-minute quota)."""
+    complete_setup()
+    from kindle_mailroom.core.models import GmailMessage
+    from kindle_mailroom.web.views import dashboard
+
+    dashboard._clear_review_cache()
+    calls = []
+
+    def fake_fetch(*a, **kw):
+        calls.append(kw)
+        return [GmailMessage(message_id="m1", thread_id="t1", subject="Post",
+                             sender="A <a@example.com>", date="2026-08-01T09:30:00+00:00",
+                             html_body="")]
+
+    monkeypatch.setattr(dashboard, "fetch_labelled_messages", fake_fetch)
+    monkeypatch.setattr(dashboard, "build_service", lambda creds: object())
+    monkeypatch.setattr(dashboard.auth, "load_credentials", lambda: object())
+
+    for _ in range(3):
+        resp = client.get("/send/review", base_url="http://localhost:8377")
+        assert resp.status_code == 200
+    assert len(calls) == 1
+    assert calls[0].get("metadata_only") is True
+    dashboard._clear_review_cache()

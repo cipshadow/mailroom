@@ -49,12 +49,16 @@ def send_labelled(
     effective_limit = config.send_limit if limit is None else limit
     effective_unread = config.unread_only if unread_only is None else unread_only
     messages = gc.fetch_labelled_messages(
-        service, config.source_label, effective_limit, effective_unread
+        service, config.source_label, effective_limit, effective_unread,
+        only_ids=message_ids,
     )
-    progress(f"Found {len(messages)} message(s) in \"{config.source_label}\"")
     if message_ids is not None:
+        # fetch already skipped the unchecked ones; filter again so a fake
+        # or older fetch that ignores only_ids still sends just the subset.
         messages = [m for m in messages if m.message_id in message_ids]
         progress(f"{len(messages)} selected for sending")
+    else:
+        progress(f"Found {len(messages)} message(s) in \"{config.source_label}\"")
     batch_id = batch_id or now_iso()
     if use_digest:
         return _send_digest_mode(service, store, config, messages, batch_id,

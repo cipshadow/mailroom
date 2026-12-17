@@ -63,7 +63,7 @@ def test_send_labelled_follows_config_for_limit_and_unread(monkeypatch):
     # the web UI and scheduler call send_labelled without either argument.
     seen = {}
 
-    def fake_fetch(service, label, limit, unread_only):
+    def fake_fetch(service, label, limit, unread_only, **kw):
         seen["limit"], seen["unread_only"] = limit, unread_only
         return []
 

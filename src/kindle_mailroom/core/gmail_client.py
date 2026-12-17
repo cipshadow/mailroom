@@ -19,6 +19,19 @@ from googleapiclient.discovery import build
 from .models import GmailMessage
 from .sanitize import sanitize_html
 
+# Gmail meters each user at a fixed number of quota units per minute; a
+# messages.get costs 5, so walking a big label (or two overlapping fetches)
+# can briefly exceed it and Gmail answers 403 rateLimitExceeded / 429.
+# googleapiclient retries exactly those (and 5xx) with exponential backoff
+# when num_retries is set; 8 retries waits long enough for the per-minute
+# window to roll over. Only idempotent calls use this: a retried
+# messages.send could deliver the same EPUB twice.
+API_RETRIES = 8
+
+
+def _execute(request):
+    return request.execute(num_retries=API_RETRIES)
+
 
 class LabelNotFoundError(Exception):
     def __init__(self, label_name: str):
@@ -33,7 +46,7 @@ def build_service(creds: Credentials):
 
 def get_profile_email(service) -> str:
     """The authenticated Gmail address (shown after OAuth, used as From)."""
-    return service.users().getProfile(userId="me").execute().get("emailAddress", "")
+    return _execute(service.users().getProfile(userId="me")).get("emailAddress", "")
 
 
 def b64url_decode(data: str) -> bytes:
@@ -76,7 +89,7 @@ def extract_body(payload: dict[str, Any]) -> str:
 
 
 def ensure_label(service, label_name: str) -> str:
-    labels = service.users().labels().list(userId="me").execute().get("labels", [])
+    labels = _execute(service.users().labels().list(userId="me")).get("labels", [])
     for label in labels:
         if label["name"] == label_name:
             return label["id"]
@@ -98,7 +111,7 @@ def ensure_label(service, label_name: str) -> str:
 
 
 def get_label_id(service, label_name: str) -> str:
-    labels = service.users().labels().list(userId="me").execute().get("labels", [])
+    labels = _execute(service.users().labels().list(userId="me")).get("labels", [])
     for label in labels:
         if label["name"] == label_name:
             return label["id"]
@@ -110,8 +123,16 @@ def fetch_labelled_messages(
     source_label: str,
     limit: int,
     unread_only: bool,
+    *,
+    metadata_only: bool = False,
+    only_ids: set[str] | None = None,
 ) -> list[GmailMessage]:
-    """limit 0 (or negative) means no limit: page through every labelled message."""
+    """limit 0 (or negative) means no limit: page through every labelled message.
+
+    metadata_only fetches just Subject/From/Date (html_body is left empty):
+    enough for the review screen, and far less data than format=full.
+    only_ids skips the per-message fetch for anything not in the set, so a
+    reviewed send only downloads the messages the user left checked."""
     label_id = get_label_id(service, source_label)
     label_ids = [label_id]
     if unread_only:
@@ -120,12 +141,11 @@ def fetch_labelled_messages(
     page_token = None
     while True:
         page_size = min(500, limit - len(refs)) if limit > 0 else 500
-        results = (
+        results = _execute(
             service.users()
             .messages()
             .list(userId="me", labelIds=label_ids, maxResults=page_size,
                   pageToken=page_token)
-            .execute()
         )
         refs.extend(results.get("messages", []))
         page_token = results.get("nextPageToken")
@@ -133,14 +153,19 @@ def fetch_labelled_messages(
             break
     if limit > 0:
         refs = refs[:limit]
+    if only_ids is not None:
+        refs = [ref for ref in refs if ref["id"] in only_ids]
+    if metadata_only:
+        get_kwargs = {"format": "metadata", "metadataHeaders": ["Subject", "From", "Date"]}
+    else:
+        get_kwargs = {"format": "full"}
     messages = []
 
     for ref in refs:
-        raw = (
+        raw = _execute(
             service.users()
             .messages()
-            .get(userId="me", id=ref["id"], format="full")
-            .execute()
+            .get(userId="me", id=ref["id"], **get_kwargs)
         )
         payload = raw["payload"]
         headers = payload.get("headers", [])
@@ -155,7 +180,7 @@ def fetch_labelled_messages(
                 subject=subject,
                 sender=sender,
                 date=parsed_date.isoformat() if parsed_date else date,
-                html_body=extract_body(payload),
+                html_body="" if metadata_only else extract_body(payload),
             )
         )
 
@@ -196,16 +221,16 @@ def move_to_sent_label(
     remove_label_ids = [source_label_id, "INBOX"]
     if mark_read:
         remove_label_ids.append("UNREAD")
-    service.users().messages().modify(
+    _execute(service.users().messages().modify(
         userId="me",
         id=message_id,
         body={"addLabelIds": [sent_label_id], "removeLabelIds": remove_label_ids},
-    ).execute()
+    ))
 
 
 def restore_message(service, message_id: str, source_label_id: str, sent_label_id: str) -> None:
-    service.users().messages().modify(
+    _execute(service.users().messages().modify(
         userId="me",
         id=message_id,
         body={"addLabelIds": [source_label_id], "removeLabelIds": [sent_label_id]},
-    ).execute()
+    ))

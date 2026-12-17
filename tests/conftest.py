@@ -22,6 +22,16 @@ def isolated_data_dir(tmp_path, monkeypatch):
     yield tmp_path / "data"
 
 
+@pytest.fixture(autouse=True)
+def fresh_review_cache():
+    """The review screen caches its Gmail fetch per process; start each test cold."""
+    from kindle_mailroom.web.views import dashboard
+
+    dashboard._clear_review_cache()
+    yield
+    dashboard._clear_review_cache()
+
+
 @pytest.fixture
 def fake_image(monkeypatch):
     """Replace network image fetching with a small in-memory JPEG."""
