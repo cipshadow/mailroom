@@ -492,6 +492,7 @@ def test_send_review_lists_messages_with_date_only(client, monkeypatch):
     assert body.count('type="checkbox" name="message_id"') == 2
     assert 'name="message_id" value="m1" checked' in body
     assert 'name="message_id" value="m2" checked' in body
+    assert 'name="mode" value="batch"> One digest for this batch' in body
 
 
 def test_send_review_empty_shows_nothing_to_send(client, monkeypatch):
@@ -569,10 +570,12 @@ def test_send_now_skips_the_unchecked_ones(client, monkeypatch):
     _sync_send(monkeypatch, captured)
     resp = client.post(
         "/send", data={"csrf_token": _csrf(client), "reviewed": "1",
+                       "mode": "batch",
                        "shown_id": ["m1", "m2", "m3"], "message_id": ["m1", "m3"]},
         base_url="http://localhost:8377", follow_redirects=True,
     )
     assert resp.status_code == 200
+    assert captured["digest"] == "batch"
     assert captured["message_ids"] == {"m1", "m3"}
     assert captured["skip_ids"] == {"m2"}
 
