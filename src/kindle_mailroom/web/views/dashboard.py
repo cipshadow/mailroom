@@ -107,7 +107,7 @@ def index():
     )
 
 
-def _send_work(digest_override: bool | None, dry_run: bool, message_ids: set[str] | None = None,
+def _send_work(digest_override: pipeline.DigestMode | None, dry_run: bool, message_ids: set[str] | None = None,
                skip_ids: set[str] | None = None):
     def work(job):
         config = Config.load()
@@ -153,11 +153,8 @@ def send_review():
 
 @bp.route("/send", methods=["POST"])
 def send_now():
-    digest_override = None
-    if request.form.get("mode") == "digest":
-        digest_override = True
-    elif request.form.get("mode") == "single":
-        digest_override = False
+    modes: dict[str, pipeline.DigestMode] = {"single": False, "digest": True, "batch": "batch"}
+    digest_override = modes.get(request.form.get("mode", ""))
     dry_run = bool(request.form.get("dry_run"))
 
     message_ids = None

@@ -79,22 +79,20 @@ class Store:
         sender_domain: str | None = None,
         batch_id: str | None = None,
     ) -> None:
-        self.conn.execute(
-            """
-            insert into deliveries (
-              gmail_message_id, thread_id, subject, sender, gmail_date, status,
-              epub_path, sent_at, kindle_email, digest_id, sender_domain, batch_id
-            )
-            values (?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?)
-            on conflict(gmail_message_id) do update set
-              status = 'sent',
-              epub_path = excluded.epub_path,
-              sent_at = excluded.sent_at,
-              kindle_email = excluded.kindle_email,
-              digest_id = excluded.digest_id,
-              sender_domain = excluded.sender_domain,
-              batch_id = excluded.batch_id
-            """,
+        self.record_messages_sent([message], epub_path, kindle_email, digest_id, sender_domain, batch_id)
+
+    def record_messages_sent(
+        self,
+        messages: list[GmailMessage],
+        epub_path: Path,
+        kindle_email: str,
+        digest_id: str | None = None,
+        sender_domain: str | None = None,
+        batch_id: str | None = None,
+    ) -> None:
+        """Record every email delivered in the same EPUB in one transaction."""
+        sent_at = now_iso()
+        rows = [
             (
                 message.message_id,
                 message.thread_id,
@@ -102,14 +100,33 @@ class Store:
                 message.sender,
                 message.date,
                 str(epub_path),
-                now_iso(),
+                sent_at,
                 kindle_email,
                 digest_id,
                 sender_domain or extract_sender_domain(message.sender),
                 batch_id,
-            ),
-        )
-        self.conn.commit()
+            )
+            for message in messages
+        ]
+        with self.conn:
+            self.conn.executemany(
+                """
+                insert into deliveries (
+                  gmail_message_id, thread_id, subject, sender, gmail_date, status,
+                  epub_path, sent_at, kindle_email, digest_id, sender_domain, batch_id
+                )
+                values (?, ?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?, ?)
+                on conflict(gmail_message_id) do update set
+                  status = 'sent',
+                  epub_path = excluded.epub_path,
+                  sent_at = excluded.sent_at,
+                  kindle_email = excluded.kindle_email,
+                  digest_id = excluded.digest_id,
+                  sender_domain = excluded.sender_domain,
+                  batch_id = excluded.batch_id
+                """,
+                rows,
+            )
 
     def record_url_sent(self, url: str, title: str, epub_path: Path,
                         kindle_email: str, gmail_id: str, batch_id: str | None = None) -> None:

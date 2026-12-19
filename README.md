@@ -103,8 +103,9 @@ It walks you through two one-time things:
   Kindle Mailroom converts it to a clean EPUB — strips ads, tracking pixels,
   and layout cruft, sizes images the way the sender intended — and emails it
   to your Kindle.
-- **Digest mode**: bundle a week's worth of emails from the same sender into
-  one document with a table of contents, instead of one file per email.
+- **Digest modes**: bundle emails into weekly digests per sender or choose
+  **One digest for this batch** under **Review & send** to combine every
+  checked email across all senders into one EPUB with a table of contents.
 - **URL → Kindle**: paste any article link and get the same clean-EPUB
   treatment, no email required.
 - **Delivery history**: see what's been sent, restore items for resending.
@@ -142,6 +143,7 @@ what you point cron or launchd at.
 | `kindle-mailroom web [--port N] [--no-browser]` | Start the web app explicitly |
 | `kindle-mailroom send` | Send labelled emails now, using your saved settings |
 | `kindle-mailroom send --digest` / `--no-digest` | Override digest mode for one run |
+| `kindle-mailroom send --batch-digest` | Combine this run's emails across all senders into one EPUB |
 | `kindle-mailroom send --limit N --dry-run` | Cap how many (0 = all), or build without sending |
 | `kindle-mailroom send --resend --include-read` | Re-send delivered mail / include read mail |
 | `kindle-mailroom send-url URL... [-n] [-c]` | Send article URLs (number them, sort by date) |

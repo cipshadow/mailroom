@@ -178,22 +178,39 @@ def message_to_epub(message: GmailMessage, out_dir: Path, resend: bool = False,
 
 def messages_to_digest_epub(messages: list[GmailMessage], sender_name: str, week_start: str,
                             out_dir: Path, progress: ProgressFn = _noop) -> Path:
-    """Create a digest EPUB from multiple messages with a table of contents."""
-    out_dir.mkdir(parents=True, exist_ok=True)
+    """Create a weekly digest for one sender."""
     title = digest_title(sender_name, week_start)
     # The ISO date prefix keeps files chronologically sortable on disk; it's
     # not what's shown as the book title or the email subject, so it can't
     # produce the "date - name - date" duplication the visible title used to.
     filename = f"{week_start} - {make_safe_filename(title, 'Digest')}.epub"
-    out_path = out_dir / filename
+    return _write_digest_epub(
+        messages, out_dir / filename, title=title, author=sender_name or "Digest",
+        identifier=f"digest-{sender_name}-{week_start}", period=f"Week of {week_start}", progress=progress,
+    )
+
+
+def messages_to_batch_digest_epub(messages: list[GmailMessage], title: str, digest_id: str,
+                                  out_dir: Path, progress: ProgressFn = _noop) -> Path:
+    """Create one digest for the entire batch."""
+    filename = f"{make_safe_filename(digest_id, 'batch')} - Mailroom Digest.epub"
+    return _write_digest_epub(
+        messages, out_dir / filename, title=title, author="Kindle Mailroom",
+        identifier=digest_id, progress=progress,
+    )
+
+
+def _write_digest_epub(messages: list[GmailMessage], out_path: Path, *, title: str, author: str,
+                        identifier: str, progress: ProgressFn, period: str = "") -> Path:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
 
     def build(with_images: bool) -> epub.EpubBook:
         css = _make_css()
         book = epub.EpubBook()
-        book.set_identifier(f"digest-{sender_name}-{week_start}")
+        book.set_identifier(identifier)
         book.set_title(title)
         book.set_language("en")
-        book.add_author(sender_name or "Digest")
+        book.add_author(author)
         book.add_item(css)
 
         # Image budget shared across all articles. fetch_image drops decorative
@@ -254,9 +271,10 @@ def messages_to_digest_epub(messages: list[GmailMessage], sender_name: str, week
                 f"{html.escape(message.subject or 'Article')} ({word_count} words)</div>"
             )
 
+        period_label = f"{html.escape(period)} &#8226; " if period else ""
         toc_html = (
             f"<h1>{html.escape(title)}</h1>"
-            f"<div class='meta'>Week of {week_start} &#8226; {len(messages)} articles"
+            f"<div class='meta'>{period_label}{len(messages)} articles"
             f" &#8226; {total_word_count} total words</div>"
             f"<div class='toc'>{''.join(toc_entries)}</div>"
         )

@@ -7,12 +7,19 @@ runner can stream to the browser. Nothing here reads stdin.
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 from ..config import Config, epub_dir
 from . import gmail_client as gc
-from .epub_build import make_safe_filename, message_to_epub, messages_to_digest_epub, url_to_epub
+from .epub_build import (
+    make_safe_filename,
+    message_to_epub,
+    messages_to_batch_digest_epub,
+    messages_to_digest_epub,
+    url_to_epub,
+)
 from .epub_upload import StagedFile
 from .models import GmailMessage, SendReport, digest_title, group_messages_by_sender_week
 from .sanitize import count_words
@@ -20,6 +27,7 @@ from .store import Store, now_iso
 from .urlfetch import download_images, fetch_article, get_article_date
 
 ProgressFn = Callable[[str], None]
+DigestMode = bool | Literal["batch"]
 
 MIN_WORDS = 200  # emails thinner than this aren't worth a Kindle document
 
@@ -29,7 +37,7 @@ def send_labelled(
     store: Store,
     config: Config,
     *,
-    digest: bool | None = None,
+    digest: DigestMode | None = None,
     dry_run: bool = False,
     resend: bool = False,
     limit: int | None = None,
@@ -45,7 +53,8 @@ def send_labelled(
     means "everything labelled". message_ids, when given, restricts the run
     to that subset of what's fetched - the dashboard's review screen sends
     the messages the user actually left checked, rather than everything
-    fetch_labelled_messages found."""
+    fetch_labelled_messages found. A digest override of "batch" puts the
+    selected emails into one EPUB regardless of sender, date or length."""
     # Emails the user unchecked on the review screen leave the queue for
     # good. Done before sending so a failed send still honours the choice;
     # a dry run changes nothing in Gmail.
@@ -74,6 +83,11 @@ def send_labelled(
         progress(f"{len(messages)} selected for sending")
     else:
         progress(f"Found {len(messages)} message(s) in \"{config.source_label}\"")
+    if use_digest == "batch":
+        # Distinguish multiple batches sent or previewed on the same day.
+        batch_id = batch_id or datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        return _send_batch_digest(service, store, config, messages, batch_id,
+                                  dry_run=dry_run, resend=resend, progress=progress)
     batch_id = batch_id or now_iso()
     if use_digest:
         return _send_digest_mode(service, store, config, messages, batch_id,
@@ -175,6 +189,48 @@ def _send_digest_mode(service, store: Store, config: Config, messages: list[Gmai
         time.sleep(config.send_delay)
 
     progress(f"done: {report.summary()} (digests)")
+    return report
+
+
+def _message_datetime(message: GmailMessage) -> datetime:
+    try:
+        sent_at = datetime.fromisoformat(message.date)
+    except ValueError:
+        return datetime.max.replace(tzinfo=timezone.utc)
+    return sent_at if sent_at.tzinfo else sent_at.replace(tzinfo=timezone.utc)
+
+
+def _send_batch_digest(service, store: Store, config: Config, messages: list[GmailMessage],
+                       batch_id: str, *, dry_run: bool, resend: bool, progress: ProgressFn) -> SendReport:
+    report = SendReport(dry_run=dry_run)
+    pending = [m for m in messages if resend or not store.already_sent(m.message_id)]
+    report.skipped = len(messages) - len(pending)
+    if pending:
+        pending.sort(key=_message_datetime)
+        title = f"Mailroom Digest - {batch_id[:16].replace('T', ' ')}"
+        digest_id = f"batch-{batch_id}"
+        epub_path = messages_to_batch_digest_epub(pending, title, digest_id, epub_dir(), progress=progress)
+        if dry_run:
+            progress(f"[dry-run] {title} ({len(pending)} emails) -> {epub_path}")
+        else:
+            gc.send_epub_to_kindle(service, epub_path, title,
+                                   config.gmail_address, config.kindle_email,
+                                   attachment_filename=f"{make_safe_filename(title, 'Mailroom Digest')}.epub")
+            # Record the entire delivery before touching Gmail labels. A
+            # label error must not cause part of the digest to be sent again.
+            store.record_messages_sent(pending, epub_path, config.kindle_email,
+                                       digest_id=digest_id, batch_id=batch_id)
+            report.sent = 1
+            progress(f"sent digest {title} ({len(pending)} emails)")
+            for message in pending:
+                try:
+                    gc.move_to_sent_label(service, message.message_id, config.source_label,
+                                          config.sent_label, config.mark_read)
+                except Exception as exc:
+                    report.errors.append(f"{message.subject}: {exc}")
+                    progress(f"Could not update Gmail labels for {message.subject}: {exc}")
+
+    progress(f"done: {report.summary()} (batch digest)")
     return report
 
 

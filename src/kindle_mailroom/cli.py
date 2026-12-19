@@ -83,13 +83,12 @@ def command_send(args) -> int:
     config = _config_or_exit()
     service = _service_or_exit()
     store = Store(db_path())
-    digest_override = True if args.digest else False if args.no_digest else None
     try:
         report = pipeline.send_labelled(
             service,
             store,
             config,
-            digest=digest_override,
+            digest=args.digest,
             dry_run=args.dry_run,
             resend=args.resend,
             limit=args.limit,
@@ -177,8 +176,13 @@ def main(argv: list[str] | None = None) -> int:
     web_parser.set_defaults(func=command_web)
 
     send_parser = subparsers.add_parser("send", help="Send labeled Gmail messages to Kindle (headless)")
-    send_parser.add_argument("--digest", action="store_true", help="Force digest mode for this run")
-    send_parser.add_argument("--no-digest", action="store_true", help="Force one-per-email mode for this run")
+    digest_modes = send_parser.add_mutually_exclusive_group()
+    digest_modes.add_argument("--digest", action="store_const", const=True,
+                              help="Send weekly digests per sender")
+    digest_modes.add_argument("--no-digest", dest="digest", action="store_const", const=False,
+                              help="Send one EPUB per email")
+    digest_modes.add_argument("--batch-digest", dest="digest", action="store_const", const="batch",
+                              help="Send one digest of this batch across all senders")
     send_parser.add_argument("--limit", type=int, default=None,
                              help="Max emails this run (0 = no limit; default: config setting)")
     send_parser.add_argument("--resend", action="store_true", help="Resend even if already delivered")

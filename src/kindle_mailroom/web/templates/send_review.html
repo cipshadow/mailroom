@@ -35,7 +35,8 @@
 
   <div class="card">
     <label class="inline"><input type="radio" name="mode" value="single" {% if not config.digest %}checked{% endif %}> One per email</label>
-    <label class="inline"><input type="radio" name="mode" value="digest" {% if config.digest %}checked{% endif %}> Weekly digest</label>
+    <label class="inline"><input type="radio" name="mode" value="digest" {% if config.digest %}checked{% endif %}> Weekly digest per sender</label>
+    <label class="inline"><input type="radio" name="mode" value="batch"> One digest for this batch</label>
     <br>
     <label class="inline"><input type="checkbox" name="dry_run">
       Build without sending (dry run) — writes the EPUB to your data folder

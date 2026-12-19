@@ -5,6 +5,10 @@ respect dry_run. It previously did not, meaning `send --dry-run` stripped
 the source label and marked thin messages read.
 """
 
+from zipfile import ZipFile
+
+import pytest
+
 from kindle_mailroom.config import Config, db_path
 from kindle_mailroom.core import pipeline
 from kindle_mailroom.core.models import GmailMessage
@@ -188,6 +192,86 @@ def test_digest_mode_groups_by_sender_not_domain(monkeypatch, tmp_path):
         "Lenny's Newsletter - 06 Jul Digest",
         "Platformer - 06 Jul Digest",
     ]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_batch_digest_builds_one_epub_of_selected_new_emails(monkeypatch, dry_run):
+    short = _digest_message("Alpha <alpha@example.com>", "Short note", "short")
+    short.html_body = THIN_BODY
+    short.date = "2026-07-06T09:00:00-03:00"
+    older = _digest_message("Beta <beta@example.org>", "Older post", "older")
+    older.date = "2026-06-29T10:00:00+00:00"
+    same_day = _digest_message("Beta <beta@example.org>", "Morning post", "morning")
+    same_day.date = "2026-07-06T13:00:00+02:00"
+    excluded = _digest_message("Beta <beta@example.org>", "Unchecked post", "unchecked")
+    sent = _digest_message("Beta <beta@example.org>", "Already sent", "sent")
+    messages = [short, sent, same_day, older, excluded]
+    monkeypatch.setattr(pipeline.gc, "fetch_labelled_messages", lambda *a, **kw: messages)
+    relabelled = _track_relabels(monkeypatch)
+    deliveries = []
+    monkeypatch.setattr(pipeline.gc, "send_epub_to_kindle", lambda *a, **kw: deliveries.append(a[1]))
+    skipped = []
+    monkeypatch.setattr(pipeline.gc, "skip_messages", lambda service, ids, *a: skipped.extend(ids) or len(ids))
+
+    config = Config(digest=True)
+    out_dir = pipeline.epub_dir()
+    store = Store(db_path())
+    try:
+        store.record_sent(sent, out_dir / "previous.epub", config.kindle_email)
+        report = pipeline.send_labelled(
+            None, store, config, digest="batch", dry_run=dry_run,
+            message_ids={"short", "older", "morning", "sent"}, skip_ids={"unchecked"},
+            batch_id="2026-07-06T14:00:00+00:00", progress=lambda _: None,
+        )
+        rows = [r for r in store.list_deliveries() if r["message_id"] != "sent"]
+    finally:
+        store.close()
+
+    [path] = out_dir.glob("*.epub")
+    with ZipFile(path) as book:
+        contents = book.read("EPUB/toc.xhtml").decode()
+        assert contents.index("Older post") < contents.index("Morning post") < contents.index("Short note")
+        assert "Unchecked post" not in contents and "Already sent" not in contents
+        assert b"Beta" in book.read("EPUB/article_00.xhtml")
+        assert b"Alpha" in book.read("EPUB/article_02.xhtml")
+        assert b"Only a few words here." in book.read("EPUB/article_02.xhtml")
+
+    assert report.skipped == 1
+    assert report.errors == []
+    if dry_run:
+        assert report.sent == 0
+        assert deliveries == relabelled == skipped == rows == []
+    else:
+        assert report.sent == 1
+        assert deliveries == [path]
+        assert [args[1] for args in relabelled] == ["older", "morning", "short"]
+        assert skipped == ["unchecked"]
+        assert {r["message_id"] for r in rows} == {"short", "older", "morning"}
+        assert {r["digest_id"] for r in rows} == {"batch-2026-07-06T14:00:00+00:00"}
+        assert {r["batch_id"] for r in rows} == {"2026-07-06T14:00:00+00:00"}
+
+
+def test_batch_digest_label_failure_does_not_cause_duplicate_delivery(monkeypatch):
+    messages = [_digest_message("Sender", msg_id, msg_id) for msg_id in ("m1", "m2")]
+    monkeypatch.setattr(pipeline.gc, "fetch_labelled_messages", lambda *a, **kw: messages)
+    sends = []
+    monkeypatch.setattr(pipeline.gc, "send_epub_to_kindle", lambda *a, **kw: sends.append(a[1]))
+
+    def relabel(service, message_id, *args):
+        if message_id == "m1":
+            raise RuntimeError("could not relabel")
+
+    monkeypatch.setattr(pipeline.gc, "move_to_sent_label", relabel)
+    store = Store(db_path())
+    try:
+        first = pipeline.send_labelled(None, store, Config(), digest="batch", progress=lambda _: None)
+        retry = pipeline.send_labelled(None, store, Config(), digest="batch", progress=lambda _: None)
+    finally:
+        store.close()
+
+    assert first.sent == 1 and len(first.errors) == 1
+    assert retry.sent == 0 and retry.skipped == 2
+    assert len(sends) == 1
 
 
 def test_skip_ids_move_to_skipped_label_and_are_not_sent(monkeypatch):
