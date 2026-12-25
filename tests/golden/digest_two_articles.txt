@@ -2,7 +2,7 @@ FILES:
   EPUB/article_00.xhtml
   EPUB/article_01.xhtml
   EPUB/content.opf
-  EPUB/images/img000.jpg
+  EPUB/images/img001.jpg
   EPUB/nav.xhtml
   EPUB/style/default.css
   EPUB/toc.ncx
@@ -18,7 +18,7 @@ FILES:
   </head>
   <body>
     <div class="chapter">
-      <div class="meta">From: Writer &lt;writer@newsletter.com&gt;<br/>Date: REDACTED-DATE<br/>Article 1 of 2</div>
+      <div class="meta"><a href="toc.xhtml">Contents</a> · Article 1 of 2 · Writer · REDACTED-DATE</div>
       <div>
         <div>
           <h1>The Big Idea</h1>
@@ -30,7 +30,7 @@ FILES:
       clears any word-count thresholds used by tests exercising the pipeline
       logic end to end without network access.</p>
           <div>
-            <img alt="A chart" height="100" src="images/img000.jpg" style="max-width: 100%; height: auto;" width="200"/>
+            <img alt="A chart" height="100" src="images/img001.jpg" style="max-width: 100%; height: auto;" width="200"/>
             <p>Weekly numbers</p>
           </div>
           <p>Layout table cell content</p>
@@ -49,7 +49,9 @@ FILES:
         </div>
         <div>Unsubscribe</div>
       </div>
-      <p class="article-end">∿∿∿</p>
+      <p class="article-end">
+        <a href="toc.xhtml">∿ Contents ∿</a>
+      </p>
     </div>
   </body>
 </html>
@@ -62,7 +64,7 @@ FILES:
   </head>
   <body>
     <div class="chapter">
-      <div class="meta">From: Writer &lt;writer@newsletter.com&gt;<br/>Date: REDACTED-DATE<br/>Article 2 of 2</div>
+      <div class="meta"><a href="toc.xhtml">Contents</a> · Article 2 of 2 · Writer · REDACTED-DATE</div>
       <div>
         <h1>Quarterly Numbers</h1>
         <p>This table has real headers (&lt;th&gt; with scope) and must survive
@@ -95,7 +97,9 @@ FILES:
           </tbody>
         </table>
       </div>
-      <p class="article-end">∿∿∿</p>
+      <p class="article-end">
+        <a href="toc.xhtml">∿ Contents ∿</a>
+      </p>
     </div>
   </body>
 </html>
@@ -112,7 +116,7 @@ FILES:
   </metadata>
   <manifest>
     <item href="style/default.css" id="style" media-type="text/css"/>
-    <item href="images/img000.jpg" id="img0_000" media-type="image/jpeg"/>
+    <item href="images/img001.jpg" id="img0_000" media-type="image/jpeg"/>
     <item href="article_00.xhtml" id="chapter_0" media-type="application/xhtml+xml"/>
     <item href="article_01.xhtml" id="chapter_1" media-type="application/xhtml+xml"/>
     <item href="toc.xhtml" id="chapter_2" media-type="application/xhtml+xml"/>
@@ -124,9 +128,12 @@ FILES:
     <itemref idref="chapter_0"/>
     <itemref idref="chapter_1"/>
   </spine>
+  <guide>
+    <reference href="toc.xhtml" title="Contents" type="toc"/>
+  </guide>
 </package>
 
-=== EPUB/images/img000.jpg ===
+=== EPUB/images/img001.jpg ===
 <binary jpg ~1KB>
 
 === EPUB/nav.xhtml ===
@@ -149,27 +156,38 @@ FILES:
         </li>
       </ol>
     </nav>
+    <nav epub:type="landmarks">
+      <h2>Guide</h2>
+      <ol>
+        <li>
+          <a href="toc.xhtml" epub:type="toc">Contents</a>
+        </li>
+      </ol>
+    </nav>
   </body>
 </html>
 
 === EPUB/style/default.css ===
 
-body { font-family: Georgia, serif; line-height: 1.55; margin: 1em; }
+body { font-family: Georgia, serif; line-height: 1.35; margin: 0; }
 h1 { font-size: 1.35em; margin-bottom: 0.2em; }
-h2 { font-size: 1.15em; margin-top: 1.5em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: 1em; }
-.meta { color: #555; font-size: 0.85em; margin-bottom: 1.5em; }
+h2 { font-size: 1.15em; margin-top: 1em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: .45em; }
+.meta { color: #555; font-size: 0.85em; margin-bottom: .6em; }
 img { max-width: 100%; height: auto; }
 blockquote { border-left: 3px solid #ccc; margin-left: 0; padding-left: 1em; }
 pre { white-space: pre-wrap; font-family: monospace; }
-.toc { font-size: 0.95em; margin: 2em 0; }
-.toc-entry { margin: 0.3em 0; margin-left: 1em; }
+.toc { font-size: 0.95em; margin: .7em 0; }
+.toc-entry { margin: .55em 0; page-break-inside: avoid; }
+.toc-entry a { font-weight: bold; text-decoration: none; }
+.source { font: .82em sans-serif; color: #555; }
+h1, h2, h3, h4 { page-break-after: avoid; text-align: left; }
+p { margin: .45em 0; text-indent: 0; }
 /* Send-to-Kindle converts server-side to KFX, and that converter has a
    history of not reliably honoring page-break-before alone - break-before
    is the modern CSS Fragmentation equivalent some renderers check instead.
    Both, redundantly, rather than picking one and hoping. */
 .chapter { page-break-before: always; break-before: page; }
-.article-end { text-align: center; color: #999; font-size: 1.4em;
-  letter-spacing: 0.4em; margin: 3em 0 0; }
+.article-end { text-align: center; color: #999; font-size: .85em; margin: 1em 0 0; }
 
 === EPUB/toc.ncx ===
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
@@ -214,8 +232,8 @@ pre { white-space: pre-wrap; font-family: monospace; }
     <h1>Newsletter - 06 Jul Digest</h1>
     <div class="meta">Week of REDACTED-DATE • 2 articles • 110 total words</div>
     <div class="toc">
-      <div class="toc-entry">1. First Post (71 words)</div>
-      <div class="toc-entry">2. Second Post (39 words)</div>
+      <div class="toc-entry">1. <a href="article_00.xhtml">First Post</a><br/><span class="source">Writer · 1 min</span></div>
+      <div class="toc-entry">2. <a href="article_01.xhtml">Second Post</a><br/><span class="source">Writer · 1 min</span></div>
     </div>
   </body>
 </html>

@@ -11,6 +11,8 @@ import re
 
 from bs4 import BeautifulSoup, Comment
 
+from .newsletter import curate
+
 # Zero-width and other invisible characters that inflate word counts and can
 # confuse Amazon's converter.
 _INVISIBLE_CHARS = "[​-‏­  ﻿ ]"
@@ -47,7 +49,7 @@ def style_length(style: str | None, prop: str) -> str | None:
 
 
 def sanitize_html(raw_html: str) -> str:
-    raw_html = re.sub(_INVISIBLE_CHARS, "", raw_html)
+    raw_html = re.sub(_INVISIBLE_CHARS, "", raw_html.replace("\xa0", " ").replace("\u034f", ""))
     soup = BeautifulSoup(raw_html, "lxml")
 
     # remove comments (includes MSO conditionals)
@@ -57,6 +59,8 @@ def sanitize_html(raw_html: str) -> str:
     # remove elements Kindle can't use at all
     for tag in soup(["script", "style", "meta", "link", "form", "iframe", "head", "nav"]):
         tag.decompose()
+
+    curate(soup)
 
     # replace HTML5 semantic containers with div/p (Kindle doesn't support them)
     for tag in soup.find_all(["main", "article", "section", "aside", "header", "footer", "figure"]):

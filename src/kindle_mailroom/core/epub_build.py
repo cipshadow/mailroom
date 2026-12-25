@@ -5,13 +5,14 @@ from __future__ import annotations
 import html
 import re
 from datetime import datetime, timezone
+from email.utils import parseaddr
 from pathlib import Path
 from typing import Callable
 
 from bs4 import BeautifulSoup
 from ebooklib import epub
 
-from .images import fetch_image, parse_declared_length
+from .images import fetch_image, fit_digest_image, parse_declared_length
 from .models import GmailMessage, digest_title
 from .sanitize import count_words
 
@@ -26,22 +27,25 @@ DIGEST_IMAGE_BUDGET = 7 * 1024 * 1024
 EPUB_SIZE_CEILING = 8 * 1024 * 1024
 
 BASE_STYLE = """
-body { font-family: Georgia, serif; line-height: 1.55; margin: 1em; }
+body { font-family: Georgia, serif; line-height: 1.35; margin: 0; }
 h1 { font-size: 1.35em; margin-bottom: 0.2em; }
-h2 { font-size: 1.15em; margin-top: 1.5em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: 1em; }
-.meta { color: #555; font-size: 0.85em; margin-bottom: 1.5em; }
+h2 { font-size: 1.15em; margin-top: 1em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: .45em; }
+.meta { color: #555; font-size: 0.85em; margin-bottom: .6em; }
 img { max-width: 100%; height: auto; }
 blockquote { border-left: 3px solid #ccc; margin-left: 0; padding-left: 1em; }
 pre { white-space: pre-wrap; font-family: monospace; }
-.toc { font-size: 0.95em; margin: 2em 0; }
-.toc-entry { margin: 0.3em 0; margin-left: 1em; }
+.toc { font-size: 0.95em; margin: .7em 0; }
+.toc-entry { margin: .55em 0; page-break-inside: avoid; }
+.toc-entry a { font-weight: bold; text-decoration: none; }
+.source { font: .82em sans-serif; color: #555; }
+h1, h2, h3, h4 { page-break-after: avoid; text-align: left; }
+p { margin: .45em 0; text-indent: 0; }
 /* Send-to-Kindle converts server-side to KFX, and that converter has a
    history of not reliably honoring page-break-before alone - break-before
    is the modern CSS Fragmentation equivalent some renderers check instead.
    Both, redundantly, rather than picking one and hoping. */
 .chapter { page-break-before: always; break-before: page; }
-.article-end { text-align: center; color: #999; font-size: 1.4em;
-  letter-spacing: 0.4em; margin: 3em 0 0; }
+.article-end { text-align: center; color: #999; font-size: .85em; margin: 1em 0 0; }
 """
 
 ProgressFn = Callable[[str], None]
@@ -68,7 +72,7 @@ def _make_css() -> epub.EpubItem:
 
 
 def _embed_images(book: epub.EpubBook, soup: BeautifulSoup, budget: int,
-                  bytes_used: int = 0, uid_prefix: str = "img", idx_offset: int = 0) -> int:
+                  bytes_used: int = 0, uid_prefix: str = "img", idx_offset: int = 0, per_image: int = 0) -> int:
     """Download and embed each remote <img> in soup, rewriting src to the
     in-book path. Returns the updated bytes_used."""
     img_count = 0
@@ -83,6 +87,8 @@ def _embed_images(book: epub.EpubBook, soup: BeautifulSoup, budget: int,
         if not result:
             img.decompose()
             continue
+        if per_image:
+            result = fit_digest_image(result, per_image)
         epub_path, media_type, data, width, height = result
         if bytes_used + len(data) > budget:
             img.decompose()
@@ -213,46 +219,51 @@ def _write_digest_epub(messages: list[GmailMessage], out_path: Path, *, title: s
         book.add_author(author)
         book.add_item(css)
 
-        # Image budget shared across all articles. fetch_image drops decorative
-        # icons and downscales large images, so a chart-heavy multi-article
-        # digest still fits. Each image is checked against the *remaining*
-        # budget rather than a sticky cutoff, so a chart-heavy early article
-        # doesn't zero out every image in the articles that follow it.
+        articles = [BeautifulSoup(m.html_body, "lxml") for m in messages]
+        slots = sum(len(s.select("img[src]")) for s in articles)
         image_bytes_used = 0
-
         chapters = []
+        navigation = []
         toc_entries = []
         total_word_count = 0
 
-        for msg_idx, message in enumerate(messages):
-            soup = BeautifulSoup(message.html_body, "lxml")
+        for msg_idx, (message, soup) in enumerate(zip(messages, articles)):
+            images = soup.select("img[src]")
             if with_images:
                 image_bytes_used = _embed_images(
                     book, soup, DIGEST_IMAGE_BUDGET,
-                    bytes_used=image_bytes_used,
-                    uid_prefix=f"img{msg_idx}_",
-                    idx_offset=msg_idx * 100,
+                    bytes_used=image_bytes_used, uid_prefix=f"img{msg_idx}_",
+                    idx_offset=len(book.items),
+                    per_image=max(1, (DIGEST_IMAGE_BUDGET - image_bytes_used) // max(1, slots)),
                 )
+                slots -= len(images)
             else:
-                for img in soup.find_all("img"):
+                for img in images:
                     img.decompose()
-            body_html = str(soup.body or soup)
 
-            # No <h2> here: the article's own content already carries its
-            # title, so repeating the Gmail subject line above it just puts
-            # it twice. The TOC entry (built from message.subject below) is
-            # what readers use to navigate between articles in the digest.
-            #
-            # .chapter forces page-break-before, and the end mark plus
-            # trailing whitespace signal where an article ends - without
-            # them, several short articles in a row can look like one long
-            # unbroken document once Kindle's converter has run over it.
+            for tag in reversed(soup.select("div, p, a, span, li, ul, ol, blockquote")):
+                if not tag.get_text(strip=True) and not tag.img:
+                    tag.decompose()
+            if not soup.h1:
+                heading = soup.new_tag("h1")
+                heading.string = message.subject or "Untitled"
+                (soup.body or soup).insert(0, heading)
+            sections = []
+            for heading in soup.select("h2"):
+                label = " ".join(heading.get_text().split())
+                if label and len(label) <= 100:
+                    anchor = f"section-{len(sections)+1}"
+                    heading["id"] = anchor
+                    sections.append(epub.Link(f"article_{msg_idx:02d}.xhtml#{anchor}",
+                                              label, f"a{msg_idx}-{anchor}"))
+            body_html = (soup.body or soup).decode_contents()
+            sender = html.escape(parseaddr(message.sender)[0] or message.sender.split("@")[0])
             meta = (
-                f"<div class='meta'>From: {html.escape(message.sender)}<br/>"
-                f"Date: {html.escape(message.date[:10] if message.date else '-')}<br/>"
-                f"Article {msg_idx + 1} of {len(messages)}</div>"
+                f"<div class='meta'><a href='toc.xhtml'>Contents</a> · "
+                f"Article {msg_idx + 1} of {len(messages)} · {sender} · "
+                f"{html.escape((message.date or '')[:10])}</div>"
             )
-            end_mark = "<p class='article-end'>&#8767;&#8767;&#8767;</p>"
+            end_mark = "<p class='article-end'><a href='toc.xhtml'>∿ Contents ∿</a></p>"
             chapter = epub.EpubHtml(
                 title=message.subject or f"Article {msg_idx + 1}",
                 file_name=f"article_{msg_idx:02d}.xhtml",
@@ -263,12 +274,14 @@ def _write_digest_epub(messages: list[GmailMessage], out_path: Path, *, title: s
             chapter.add_item(css)
             book.add_item(chapter)
             chapters.append(chapter)
+            navigation.append((chapter, sections) if sections else chapter)
 
             word_count = count_words(message.html_body)
             total_word_count += word_count
             toc_entries.append(
                 f"<div class='toc-entry'>{msg_idx + 1}. "
-                f"{html.escape(message.subject or 'Article')} ({word_count} words)</div>"
+                f"<a href='{chapter.file_name}'>{html.escape(chapter.title)}</a>"
+                f"<br/><span class='source'>{sender} · {max(1, round(word_count / 225))} min</span></div>"
             )
 
         period_label = f"{html.escape(period)} &#8226; " if period else ""
@@ -283,7 +296,8 @@ def _write_digest_epub(messages: list[GmailMessage], out_path: Path, *, title: s
         toc_chapter.add_item(css)
         book.add_item(toc_chapter)
 
-        book.toc = [toc_chapter] + chapters
+        book.toc = [toc_chapter] + navigation
+        book.guide = [{"type": "toc", "title": "Contents", "href": "toc.xhtml"}]
         # nav.xhtml is kept in the manifest (EPUB3 validity) but left out of
         # the spine - see the comment in message_to_epub for why linear="no"
         # isn't reliable enough on its own.
