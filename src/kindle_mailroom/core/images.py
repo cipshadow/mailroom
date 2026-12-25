@@ -255,3 +255,28 @@ def fetch_image(
     # Re-encode didn't help (already-optimized small PNG): keep original bytes.
     orig_ext = (mimetypes.guess_extension(content_type) or ".jpg").lstrip(".")
     return f"images/img{idx:03d}.{orig_ext}", content_type, data, disp_w, disp_h
+
+
+def fit_digest_image(result, limit: int):
+    """Keep charts sharp when possible and flatten transparency onto paper."""
+    from PIL import Image
+
+    path, mime, data, width, height = result
+    if len(data) <= limit and mime in ("image/jpeg", "image/png"):
+        return result
+    try:
+        with Image.open(io.BytesIO(data), formats=ALLOWED_IMAGE_FORMATS) as source:
+            rgba = source.convert("RGBA")
+            page = Image.new("RGB", rgba.size, "white")
+            page.paste(rgba, mask=rgba.getchannel("A"))
+    except (OSError, ValueError):
+        return result
+    for quality in (84, 72, 62, 58, 55, 50):
+        out = io.BytesIO()
+        page.save(out, "JPEG", quality=quality, optimize=True)
+        if out.tell() <= limit:
+            break
+        if quality <= 72:
+            scale = max(0.5, (limit / out.tell()) ** 0.5)
+            page.thumbnail(tuple(max(1, int(n * scale)) for n in page.size), Image.Resampling.LANCZOS)
+    return path.rsplit(".", 1)[0] + ".jpg", "image/jpeg", out.getvalue(), width, height

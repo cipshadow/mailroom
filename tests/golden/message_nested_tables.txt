@@ -64,22 +64,25 @@ FILES:
 
 === EPUB/style/default.css ===
 
-body { font-family: Georgia, serif; line-height: 1.55; margin: 1em; }
+body { font-family: Georgia, serif; line-height: 1.35; margin: 0; }
 h1 { font-size: 1.35em; margin-bottom: 0.2em; }
-h2 { font-size: 1.15em; margin-top: 1.5em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: 1em; }
-.meta { color: #555; font-size: 0.85em; margin-bottom: 1.5em; }
+h2 { font-size: 1.15em; margin-top: 1em; margin-bottom: 0.3em; border-top: 1px solid #ddd; padding-top: .45em; }
+.meta { color: #555; font-size: 0.85em; margin-bottom: .6em; }
 img { max-width: 100%; height: auto; }
 blockquote { border-left: 3px solid #ccc; margin-left: 0; padding-left: 1em; }
 pre { white-space: pre-wrap; font-family: monospace; }
-.toc { font-size: 0.95em; margin: 2em 0; }
-.toc-entry { margin: 0.3em 0; margin-left: 1em; }
+.toc { font-size: 0.95em; margin: .7em 0; }
+.toc-entry { margin: .55em 0; page-break-inside: avoid; }
+.toc-entry a { font-weight: bold; text-decoration: none; }
+.source { font: .82em sans-serif; color: #555; }
+h1, h2, h3, h4 { page-break-after: avoid; text-align: left; }
+p { margin: .45em 0; text-indent: 0; }
 /* Send-to-Kindle converts server-side to KFX, and that converter has a
    history of not reliably honoring page-break-before alone - break-before
    is the modern CSS Fragmentation equivalent some renderers check instead.
    Both, redundantly, rather than picking one and hoping. */
 .chapter { page-break-before: always; break-before: page; }
-.article-end { text-align: center; color: #999; font-size: 1.4em;
-  letter-spacing: 0.4em; margin: 3em 0 0; }
+.article-end { text-align: center; color: #999; font-size: .85em; margin: 1em 0 0; }
 
 === EPUB/toc.ncx ===
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
