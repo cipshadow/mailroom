@@ -41,7 +41,7 @@ jobs:
       - name: Install Pillow build headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev libfreetype6-dev
+          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev libfreetype6-dev libwebp-dev
       - run: pip install -e .[dev]
       - run: ruff check src tests
       - run: pytest -q
@@ -68,15 +68,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          vcpkg install libjpeg-turbo:x64-windows-static-md zlib:x64-windows-static-md
+          vcpkg install libjpeg-turbo:x64-windows-static-md zlib:x64-windows-static-md libwebp:x64-windows-static-md
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $root = Join-Path $env:VCPKG_INSTALLATION_ROOT "installed/x64-windows-static-md"
           "JPEG_ROOT=$root" >> $env:GITHUB_ENV
+          "WEBP_ROOT=$root" >> $env:GITHUB_ENV
           "ZLIB_ROOT=$root" >> $env:GITHUB_ENV
       - name: Prepare macOS image libraries
         if: runner.os == 'macOS'
         run: |
           brew list jpeg-turbo >/dev/null 2>&1 || brew install jpeg-turbo
+          brew list webp >/dev/null 2>&1 || brew install webp
+          echo "WEBP_ROOT=$(brew --prefix webp)" >> "$GITHUB_ENV"
           echo "JPEG_ROOT=$(brew --prefix jpeg-turbo)" >> "$GITHUB_ENV"
 
       # Install exactly what uv.lock pins (with hashes) so the shipped binary
