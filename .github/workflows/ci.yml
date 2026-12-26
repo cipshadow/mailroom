@@ -26,6 +26,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install Pillow build headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libjpeg-dev zlib1g-dev libfreetype6-dev
       - name: Install
         run: pip install -e .[dev]
       - name: Lint
@@ -42,6 +46,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Prepare macOS image libraries
+        run: |
+          brew list jpeg-turbo >/dev/null 2>&1 || brew install jpeg-turbo
+          echo "JPEG_ROOT=$(brew --prefix jpeg-turbo)" >> "$GITHUB_ENV"
       - name: Install
         run: pip install -e .[dev]
       - name: Check for Kindle Previewer
