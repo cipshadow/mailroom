@@ -4,6 +4,12 @@ Thanks for taking a look. Bug reports and pull requests are welcome.
 
 ## Development setup
 
+The temporary Pillow security pin builds from source. Install a C compiler,
+JPEG and zlib development headers before running pip. On macOS use Xcode
+Command Line Tools and Homebrew jpeg-turbo. On Windows see the vcpkg setup
+in the release workflow. Remove those build steps when switching back to
+a patched release with prebuilt wheels.
+
 ```bash
 git clone https://github.com/cipshadow/mailroom
 cd mailroom

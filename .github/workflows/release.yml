@@ -59,6 +59,22 @@ jobs:
         with:
           python-version: "3.12"
 
+      # The temporary upstream Pillow pin has no prebuilt wheels.
+      - name: Prepare Windows image libraries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install libjpeg-turbo:x64-windows-static-md zlib:x64-windows-static-md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = Join-Path $env:VCPKG_INSTALLATION_ROOT "installed/x64-windows-static-md"
+          "JPEG_ROOT=$root" >> $env:GITHUB_ENV
+          "ZLIB_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Prepare macOS image libraries
+        if: runner.os == 'macOS'
+        run: |
+          brew list jpeg-turbo >/dev/null 2>&1 || brew install jpeg-turbo
+          echo "JPEG_ROOT=$(brew --prefix jpeg-turbo)" >> "$GITHUB_ENV"
+
       # Install exactly what uv.lock pins (with hashes) so the shipped binary
       # contains the dependency versions that were tested and audited, not
       # whatever is newest on PyPI at build time. uv.lock is the source of

@@ -39,7 +39,8 @@ dependencies = [
     # current release that includes the selector-parser denial-of-service
     # fixes (CVE-2026-126190, CVE-2026-126191, CVE-2026-126192,
     # CVE-2026-126193). Patched soupsieve needs Python 3.11.5+.
-    "Pillow>=13.0.0",
+    # Upstream fix for GHSA-rr9w-vmjp-9cg9. Return to wheels when a fixed release ships.
+    "Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.zip#sha256=bf58f4274c3f6e80a33aa2dee3c5211974a3775107c28717bbf1984c8f8436ec",
     "certifi>=2026.10.19",
     "urllib3>=2.8.0",
     "werkzeug>=3.1.9",
